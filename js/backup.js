@@ -1,15 +1,18 @@
-// closet.html: saves the whole closet to a JSON file and loads it back.
-// The closet only lives in this browser's IndexedDB, so this is how clothes
-// move to another device or survive clearing the browser's data.
+// closet.html: saves the whole closet and the wear history to a JSON file and
+// loads them back. Both only live in this browser's IndexedDB, so this is how
+// they move to another device or survive clearing the browser's data.
 // Requires db.js and clothes-options.js.
 (function () {
   const { CATEGORIES, COLORS, THICKNESSES } = window.ClothesOptions;
 
   const FORMAT = 'ootd-closet-backup';
-  const VERSION = 1;
+  // Version 2 added `history`. Version 1 files (clothes only) still load.
+  const VERSION = 2;
   const MAX_NAME_LENGTH = 40; // Same limits as the clothing form.
   const MAX_TAGS = 10;
   const MAX_TAG_LENGTH = 20;
+  const MAX_ITEMS_PER_DAY = 10;
+  const MAX_DESCRIPTION_LENGTH = 50;
 
   const exportButton = document.getElementById('backup-export');
   const importButton = document.getElementById('backup-import');
@@ -26,11 +29,6 @@
     importButton.disabled = busy;
   }
 
-  function today() {
-    const now = new Date();
-    const pad = (n) => String(n).padStart(2, '0');
-    return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-  }
 
   /** Makes the browser download `text` as a file called `filename`. */
   function downloadFile(text, filename) {
@@ -49,14 +47,14 @@
     setStatus('');
     setBusy(true);
     try {
-      const clothes = await window.ClothesDB.getAll();
-      if (clothes.length === 0) {
-        setStatus('옷장이 비어 있어서 내보낼 옷이 없어요.', true);
+      const [clothes, history] = await Promise.all([window.ClothesDB.getAll(), window.HistoryDB.getAll()]);
+      if (clothes.length === 0 && history.length === 0) {
+        setStatus('옷장과 기록이 비어 있어서 내보낼 것이 없어요.', true);
         return;
       }
-      const backup = { format: FORMAT, version: VERSION, exportedAt: new Date().toISOString(), clothes };
-      downloadFile(JSON.stringify(backup), `옷장-백업-${today()}.json`);
-      setStatus(`옷 ${clothes.length}개를 파일로 내보냈어요.`);
+      const backup = { format: FORMAT, version: VERSION, exportedAt: new Date().toISOString(), clothes, history };
+      downloadFile(JSON.stringify(backup), `옷장-백업-${window.HistoryDB.localDateKey()}.json`);
+      setStatus(`옷 ${clothes.length}개와 기록 ${history.length}개를 파일로 내보냈어요.`);
     } catch {
       setStatus('내보내지 못했어요. 다시 시도해 주세요.', true);
     } finally {
@@ -98,11 +96,51 @@
     };
   }
 
-  function importSummary({ added, skipped, invalid }) {
-    const parts = [added > 0 ? `옷 ${added}개를 불러왔어요.` : '새로 불러온 옷이 없어요.'];
-    if (skipped > 0) parts.push(`이미 있는 옷 ${skipped}개는 건너뛰었어요.`);
-    if (invalid > 0) parts.push(`형식이 올바르지 않은 항목 ${invalid}개는 제외했어요.`);
-    return parts.join(' ');
+  /** A real calendar date like '2026-12-01' (so '2026-02-31' is rejected). */
+  function isDateKey(value) {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const [year, month, day] = value.split('-').map(Number);
+    const date = new Date(year, month - 1, day);
+    return date.getFullYear() === year && date.getMonth() === month - 1 && date.getDate() === day;
+  }
+
+  /**
+   * Checks one history entry from the file, like cleanItem. Item ids that
+   * aren't in the closet are kept: the history page shows them as "삭제된 옷".
+   */
+  function cleanEntry(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+
+    const { date, itemIds, weather, savedAt } = raw;
+    if (!isDateKey(date)) return null;
+    if (!Array.isArray(itemIds) || itemIds.length === 0 || itemIds.length > MAX_ITEMS_PER_DAY) return null;
+    if (!itemIds.every((id) => Number.isSafeInteger(id) && id >= 1)) return null;
+
+    const temp = Number.isFinite(weather?.temp) ? weather.temp : null;
+    const description = typeof weather?.description === 'string'
+      ? weather.description.slice(0, MAX_DESCRIPTION_LENGTH)
+      : '';
+    return {
+      date,
+      itemIds,
+      weather: { temp, description },
+      savedAt: Number.isFinite(savedAt) ? savedAt : Date.now(),
+    };
+  }
+
+  function importSummary({ clothes, history, invalid }) {
+    const parts = [];
+    if (clothes.added > 0) parts.push(`옷 ${clothes.added}개`);
+    if (history.added > 0) parts.push(`기록 ${history.added}개`);
+    const messages = [parts.length > 0 ? `${parts.join('와 ')}를 불러왔어요.` : '새로 불러온 것이 없어요.'];
+
+    const skippedParts = [];
+    if (clothes.skipped > 0) skippedParts.push(`이미 있는 옷 ${clothes.skipped}개`);
+    if (history.skipped > 0) skippedParts.push(`같은 날짜의 기록 ${history.skipped}개`);
+    if (skippedParts.length > 0) messages.push(`${skippedParts.join('와 ')}는 건너뛰었어요.`);
+
+    if (invalid > 0) messages.push(`형식이 올바르지 않은 항목 ${invalid}개는 제외했어요.`);
+    return messages.join(' ');
   }
 
   async function importFile(file) {
@@ -125,13 +163,17 @@
         return;
       }
 
+      const rawHistory = Array.isArray(backup.history) ? backup.history : []; // Version 1 has none.
       const items = backup.clothes.map(cleanItem).filter(Boolean);
-      const invalid = backup.clothes.length - items.length;
-      const { added, skipped } = await window.ClothesDB.importItems(items);
+      const entries = rawHistory.map(cleanEntry).filter(Boolean);
+      const invalid = (backup.clothes.length - items.length) + (rawHistory.length - entries.length);
 
-      setStatus(importSummary({ added, skipped, invalid }), added === 0 && invalid > 0);
+      const result = await window.ClothesDB.importBackup({ clothes: items, history: entries });
+      const nothingAdded = result.clothes.added === 0 && result.history.added === 0;
+
+      setStatus(importSummary({ ...result, invalid }), nothingAdded && invalid > 0);
       // Let closet.js redraw the cards with the new clothes.
-      if (added > 0) document.dispatchEvent(new CustomEvent('closet:changed'));
+      if (result.clothes.added > 0) document.dispatchEvent(new CustomEvent('closet:changed'));
     } catch (error) {
       setStatus(error?.name === 'QuotaExceededError'
         ? '저장 공간이 부족해서 불러오지 못했어요. 아무것도 추가되지 않았어요.'

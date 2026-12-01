@@ -1,12 +1,19 @@
-// IndexedDB helper for the clothes store. Every method returns a Promise.
+// IndexedDB helpers for the clothes store (ClothesDB) and the wear history
+// store (HistoryDB). Every method returns a Promise.
 //
 // A clothing item looks like:
 //   { id, name, category, color, thickness, tags: [], photo: 'data:image/jpeg...',
 //     createdAt, updatedAt }
-window.ClothesDB = (function () {
+// A history entry (one per day, keyed by its local date) looks like:
+//   { date: '2026-12-01', itemIds: [3, 7, 12], weather: { temp, description }, savedAt }
+(function () {
   const DB_NAME = 'whats-to-wear';
-  const DB_VERSION = 1;
+  // Version 2 added the history store. Opening the database with a higher
+  // version runs onupgradeneeded once, which creates the missing store and
+  // keeps every saved item.
+  const DB_VERSION = 2;
   const STORE = 'clothes';
+  const HISTORY_STORE = 'history';
 
   let opening = null;
 
@@ -17,8 +24,19 @@ window.ClothesDB = (function () {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
 
       request.onupgradeneeded = () => {
-        request.result.createObjectStore(STORE, { keyPath: 'id', autoIncrement: true });
+        const db = request.result;
+        if (!db.objectStoreNames.contains(STORE)) {
+          db.createObjectStore(STORE, { keyPath: 'id', autoIncrement: true });
+        }
+        if (!db.objectStoreNames.contains(HISTORY_STORE)) {
+          // The date is the key, so saving the same day again replaces that day.
+          db.createObjectStore(HISTORY_STORE, { keyPath: 'date' });
+        }
       };
+
+      // Another tab still has the old version open. It closes itself through
+      // onversionchange below, so this only lasts a moment.
+      request.onblocked = () => console.warn('Waiting for other tabs to close the old database version.');
 
       request.onsuccess = () => {
         const db = request.result;
@@ -43,11 +61,11 @@ window.ClothesDB = (function () {
 
   // Resolves when the transaction commits rather than when the request succeeds,
   // because a full disk can still fail the write at commit time.
-  async function withStore(mode, operation) {
+  async function withStore(mode, operation, storeName = STORE) {
     const db = await open();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE, mode);
-      const request = operation(transaction.objectStore(STORE));
+      const transaction = db.transaction(storeName, mode);
+      const request = operation(transaction.objectStore(storeName));
       transaction.oncomplete = () => resolve(request.result);
       transaction.onerror = () => reject(transaction.error);
       // tx.error is null only for an explicit abort, which update() uses for a missing id.
@@ -99,37 +117,102 @@ window.ClothesDB = (function () {
   }
 
   /**
-   * Adds items that already have an id (from a backup file), skipping any id
-   * that's already taken. Resolves with { added, skipped }. It's one
-   * transaction, so if something else goes wrong (like a full disk) nothing
-   * is added at all.
+   * Adds every record to `store`, skipping any whose key is already taken.
+   * Returns counters that fill in as the requests succeed.
    */
-  async function importItems(items) {
+  function addSkippingExisting(store, records) {
+    const counts = { added: 0, skipped: 0 };
+    for (const record of records) {
+      const request = store.add(record);
+      request.onsuccess = () => { counts.added++; };
+      request.onerror = (event) => {
+        // ConstraintError means the key exists. Mark it handled so the rest
+        // of the import carries on instead of the whole transaction aborting.
+        if (request.error.name === 'ConstraintError') {
+          event.preventDefault();
+          event.stopPropagation();
+          counts.skipped++;
+        }
+      };
+    }
+    return counts;
+  }
+
+  /**
+   * Adds clothes and history entries from a backup file, skipping any id or
+   * date that's already taken. Resolves with
+   * { clothes: { added, skipped }, history: { added, skipped } }.
+   * Both stores are in one transaction, so if something goes wrong (like a
+   * full disk) nothing is added at all.
+   */
+  async function importBackup({ clothes, history }) {
     const db = await open();
     return new Promise((resolve, reject) => {
-      const transaction = db.transaction(STORE, 'readwrite');
-      const store = transaction.objectStore(STORE);
-      let added = 0;
-      let skipped = 0;
-
-      for (const item of items) {
-        const request = store.add(item);
-        request.onsuccess = () => { added++; };
-        request.onerror = (event) => {
-          // ConstraintError means the id exists. Mark it handled so the rest
-          // of the import carries on instead of the whole transaction aborting.
-          if (request.error.name === 'ConstraintError') {
-            event.preventDefault();
-            event.stopPropagation();
-            skipped++;
-          }
-        };
-      }
-
-      transaction.oncomplete = () => resolve({ added, skipped });
+      const transaction = db.transaction([STORE, HISTORY_STORE], 'readwrite');
+      const clothesCounts = addSkippingExisting(transaction.objectStore(STORE), clothes);
+      const historyCounts = addSkippingExisting(transaction.objectStore(HISTORY_STORE), history);
+      transaction.oncomplete = () => resolve({ clothes: clothesCounts, history: historyCounts });
       transaction.onabort = () => reject(transaction.error);
     });
   }
 
-  return { add, get, getAll, update, delete: remove, importItems };
+  // ---- Wear history -------------------------------------------------------
+
+  /** Today's date in this device's time zone, like '2026-12-01'. */
+  function localDateKey(date = new Date()) {
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+  }
+
+  /**
+   * Saves `entry` under its date. Resolves with true if it replaced an entry
+   * that was already saved for that day.
+   */
+  async function saveHistory(entry) {
+    let replaced = false;
+    await withStore('readwrite', (store) => {
+      const existing = store.getKey(entry.date);
+      existing.onsuccess = () => {
+        replaced = existing.result !== undefined;
+        store.put(entry);
+      };
+      return existing;
+    }, HISTORY_STORE);
+    return replaced;
+  }
+
+  /** Every history entry, newest day first. */
+  async function getAllHistory() {
+    const entries = await withStore('readonly', (store) => store.getAll(), HISTORY_STORE);
+    return entries.reverse(); // getAll() returns keys in ascending order: oldest date first.
+  }
+
+  async function removeHistory(date) {
+    await withStore('readwrite', (store) => store.delete(date), HISTORY_STORE);
+  }
+
+  /**
+   * Ids of items worn in the `days` days before today. Today itself doesn't
+   * count, so once today's outfit is saved, coming back to the page today
+   * still recommends normally.
+   */
+  async function recentItemIds(days) {
+    const today = new Date();
+    const dates = [];
+    for (let back = 1; back <= days; back++) {
+      dates.push(localDateKey(new Date(today.getFullYear(), today.getMonth(), today.getDate() - back)));
+    }
+    const range = IDBKeyRange.bound(dates[dates.length - 1], dates[0]);
+    const entries = await withStore('readonly', (store) => store.getAll(range), HISTORY_STORE);
+    return new Set(entries.flatMap((entry) => entry.itemIds));
+  }
+
+  window.ClothesDB = { add, get, getAll, update, delete: remove, importBackup };
+  window.HistoryDB = {
+    localDateKey,
+    save: saveHistory,
+    getAll: getAllHistory,
+    delete: removeHistory,
+    recentItemIds,
+  };
 })();

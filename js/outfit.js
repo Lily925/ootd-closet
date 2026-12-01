@@ -17,6 +17,8 @@
   const actions = document.getElementById('outfit-actions');
   const nextButton = document.getElementById('outfit-next');
   const countText = document.getElementById('outfit-count');
+  const wearButton = document.getElementById('outfit-wear');
+  const wearStatus = document.getElementById('outfit-wear-status');
   const missingBox = document.getElementById('outfit-missing');
   const missingTitle = document.getElementById('outfit-missing-title');
   const missingAdviceText = document.getElementById('outfit-missing-advice');
@@ -31,6 +33,10 @@
   let weatherError = null;
   let clothes = null;
   let closetError = false;
+  // Ids worn in the last 3 days; both recommenders avoid them when they can.
+  let recentIds = new Set();
+  // The cards on screen right now, so "오늘 이 코디 입음" knows what to save.
+  let currentCards = [];
 
   let planned = null;
   let currentIndex = 0;
@@ -100,6 +106,37 @@
     return element;
   }
 
+  /** Puts `cards` on screen and remembers them for the wear button. */
+  function showCards(cards) {
+    currentCards = cards;
+    grid.replaceChildren(...cards.map(createCard));
+    wearButton.disabled = !cards.some((card) => card.item);
+    wearStatus.textContent = '';
+  }
+
+  /** Saves the outfit on screen as today's history entry (one per day). */
+  async function saveTodaysOutfit() {
+    const itemIds = currentCards.filter((card) => card.item).map((card) => card.item.id);
+    if (itemIds.length === 0) return;
+
+    wearButton.disabled = true;
+    try {
+      const replaced = await window.HistoryDB.save({
+        date: window.HistoryDB.localDateKey(),
+        itemIds,
+        weather: { temp: Math.round(weather.temp), description: weather.description },
+        savedAt: Date.now(),
+      });
+      wearStatus.textContent = replaced
+        ? '오늘 기록을 이 코디로 바꿨어요. 기록 페이지에서 볼 수 있어요.'
+        : '오늘 입은 코디로 기록했어요. 기록 페이지에서 볼 수 있어요.';
+    } catch {
+      wearStatus.textContent = '기록하지 못했어요. 다시 시도해 주세요.';
+    } finally {
+      wearButton.disabled = false;
+    }
+  }
+
   function pickNewIndex() {
     const { total } = planned;
     // Once every combination has been shown, start a new round, but never show
@@ -126,7 +163,7 @@
     seen.add(index);
     setMode('basic');
     reasonText.textContent = planned.summary;
-    grid.replaceChildren(...combination(planned, index).map(createCard));
+    showCards(combination(planned, index));
 
     const canChange = planned.total > 1;
     nextButton.disabled = !canChange;
@@ -140,7 +177,7 @@
     currentIndex = -1; // No rule combination is on screen yet.
     setMode('ai');
     reasonText.textContent = answer.reason;
-    grid.replaceChildren(...cards.map(createCard));
+    showCards(cards);
     nextButton.disabled = false;
     countText.textContent = '다른 코디 보기를 누르면 규칙에 따라 고른 기본 추천을 보여 드려요.';
     if (replaced) setNotice('AI가 고른 옷 중 일부가 옷장과 맞지 않아서 기본 규칙으로 골랐어요.');
@@ -159,7 +196,7 @@
     let aiOutfit = null;
     let failNotice = 'AI 추천을 불러오지 못해서 기본 추천을 보여 드려요.';
     try {
-      const answer = await window.AiRecommend.request(weather, clothes);
+      const answer = await window.AiRecommend.request(weather, clothes, recentIds);
       aiOutfit = { answer, ...window.AiRecommend.buildCards(answer, clothes, planned) };
     } catch (error) {
       console.warn('AI recommendation failed, using the rules instead:', error.message);
@@ -195,7 +232,7 @@
     }
     if (!weather || !clothes) return; // Still waiting; the status already says so.
 
-    planned = plan(weather, clothes);
+    planned = plan(weather, clothes, recentIds);
     seen = new Set();
     currentIndex = -1;
     setStatus('');
@@ -230,6 +267,11 @@
     } catch {
       closetError = true;
     }
+    try {
+      recentIds = await window.HistoryDB.recentItemIds(3);
+    } catch {
+      recentIds = new Set(); // Without history we can still recommend, just without avoiding repeats.
+    }
     render();
   }
 
@@ -237,6 +279,7 @@
     setNotice('');
     showCombination(pickNewIndex());
   });
+  wearButton.addEventListener('click', saveTodaysOutfit);
 
   document.addEventListener('weather:loading', () => {
     section.setAttribute('aria-busy', 'true');

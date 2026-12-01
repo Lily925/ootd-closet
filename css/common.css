@@ -727,6 +727,13 @@ img {
   gap: var(--space-3);
 }
 
+/* On phones the buttons wrap onto their own lines; stretching them keeps
+   those lines the same width instead of two ragged buttons. */
+.outfit__actions .button,
+.backup__actions .button {
+  flex: 1 1 auto;
+}
+
 .outfit-missing {
   display: grid;
   justify-items: start;
@@ -738,6 +745,115 @@ img {
   margin: 0;
   font-size: 1.0625rem;
   line-height: 1.3;
+}
+
+/* "오늘 이 코디 입음" result, on its own line under the buttons. */
+.outfit__wear-status {
+  flex-basis: 100%;
+  color: var(--color-primary-dark);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.outfit__wear-status:empty {
+  display: none;
+}
+
+/* Wear history (history.html) */
+.history-count {
+  margin-bottom: var(--space-4);
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+
+.history-count:empty {
+  display: none;
+}
+
+.history-list {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history-entry {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.history-entry__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+}
+
+.history-entry__date {
+  font-size: 1.0625rem;
+}
+
+.history-entry__weather {
+  color: var(--color-muted);
+  font-size: 0.875rem;
+}
+
+/* Thumbnails: as many 4rem+ columns as fit, so a usual 4-piece outfit stays
+   on one row even at 360px; never wider than the card. */
+.history-entry__items {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 4rem), 1fr));
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.history-item {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 0;
+  font-size: 0.8125rem;
+}
+
+.history-item__photo,
+.history-item__placeholder {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: var(--radius-s);
+  background: var(--color-bg);
+}
+
+.history-item__photo {
+  object-fit: contain;
+}
+
+.history-item__placeholder {
+  display: grid;
+  place-items: center;
+  border: 2px dashed var(--color-border);
+  color: var(--color-muted);
+  font-size: 1.5rem;
+}
+
+/* Long names stop after 3 lines with "…"; the full name is in the title. */
+.history-item__name {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.history-item--deleted .history-item__name {
+  color: var(--color-muted);
+}
+
+.history-entry__delete {
+  justify-self: start;
 }
 
 /* Dialogs */
@@ -822,6 +938,17 @@ img {
 
   .outfit-card {
     padding: var(--space-4);
+  }
+
+  .history-entry__items {
+    grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+    gap: var(--space-3);
+  }
+
+  /* Wide enough to sit side by side at their natural width. */
+  .outfit__actions .button,
+  .backup__actions .button {
+    flex: none;
   }
 
   .weather__details {

@@ -128,10 +128,22 @@ window.OutfitRules = (function () {
   }
 
   /**
+   * CLAUDE.md: avoid items worn in the last 3 days when alternatives exist.
+   * Keeps only the not-recently-worn candidates of a slot, unless every
+   * candidate was worn recently (then they all stay, so the slot isn't empty).
+   */
+  function preferNotRecent(slotPlan, recentIds) {
+    const fresh = slotPlan.items.filter((item) => !recentIds.has(item.id));
+    if (fresh.length === 0 || fresh.length === slotPlan.items.length) return slotPlan;
+    return { ...slotPlan, items: fresh };
+  }
+
+  /**
    * Works out everything about today's options: the rule, the candidates for
    * each slot, what's missing, and how many valid combinations there are.
+   * `recentIds` is a Set of ids worn in the last 3 days (from HistoryDB).
    */
-  function plan(weather, clothes) {
+  function plan(weather, clothes, recentIds = new Set()) {
     // Rounded first, so the rule always matches the temperature people are shown.
     const feelsLike = Math.round(weather.feelsLike);
     const rule = ruleFor(feelsLike);
@@ -155,6 +167,12 @@ window.OutfitRules = (function () {
     if (isRainy(weather)) {
       slots.shoes = preferRainGear(slots.shoes, inCategory('shoes'));
       slots.outer = preferRainGear(slots.outer, slots.outer.items);
+    }
+
+    // Last, so a recently worn item only loses to one that fits today just as
+    // well (same thickness group, rain gear if it's raining).
+    for (const slot of Object.keys(slots)) {
+      slots[slot] = preferNotRecent(slots[slot], recentIds);
     }
 
     // An outfit is either a top with a bottom, or a dress. A dress that's the

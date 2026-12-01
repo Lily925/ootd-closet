@@ -105,8 +105,9 @@ window.ClothesForm = (function () {
         <div class="field">
           <label class="field__label" for="clothes-tags">태그 (선택)</label>
           <input class="input" id="clothes-tags" name="tags" type="text"
-            placeholder="쉼표로 구분해 주세요. 예: 겨울, 데일리"
-            aria-describedby="clothes-tags-error">
+            placeholder="예: 겨울, 데일리"
+            aria-describedby="clothes-tags-hint clothes-tags-error">
+          <p class="field__hint" id="clothes-tags-hint">쉼표로 구분해 주세요.</p>
           <p class="field__error" id="clothes-tags-error"></p>
         </div>
         <div class="clothes-form__actions">

@@ -12,9 +12,51 @@
 
   <main class="page">
     <div class="page__intro">
-      <h1>기록</h1>
+      <h1 tabindex="-1">기록</h1>
+      <p class="lead">입은 코디를 날짜별로 모아 봤어요. 최근 3일 안에 입은 옷은 추천에서 덜 나와요.</p>
     </div>
-    <p class="placeholder">준비 중이에요.</p>
+
+    <p class="history-count" id="history-count" role="status"></p>
+    <p class="form-status form-status--error" id="history-error" role="alert"></p>
+
+    <ol class="history-list" id="history-list" hidden></ol>
+
+    <section class="card empty-state" id="history-empty" hidden>
+      <h2>아직 기록이 없어요</h2>
+      <p>오늘의 코디 페이지에서 ‘오늘 이 코디 입음’을 누르면 여기에 기록돼요.</p>
+      <a class="button" href="main.html">오늘의 코디 보러 가기</a>
+    </section>
   </main>
+
+  <template id="history-entry-template">
+    <li class="card history-entry">
+      <div class="history-entry__header">
+        <h2 class="history-entry__date" data-field="date"></h2>
+        <p class="history-entry__weather" data-field="weather"></p>
+      </div>
+      <ul class="history-entry__items" data-field="items"></ul>
+      <button class="button button--danger history-entry__delete" type="button" data-field="delete">기록 삭제</button>
+    </li>
+  </template>
+
+  <template id="history-item-template">
+    <li class="history-item">
+      <img class="history-item__photo" data-field="photo" alt="">
+      <div class="history-item__placeholder" data-field="placeholder" aria-hidden="true" hidden>?</div>
+      <span class="history-item__name" data-field="name"></span>
+    </li>
+  </template>
+
+  <dialog class="dialog dialog--small" id="history-delete-dialog" aria-labelledby="history-delete-title">
+    <h2 id="history-delete-title">이 기록을 삭제할까요?</h2>
+    <p class="dialog__text">‘<span id="history-delete-date"></span>’ 기록을 삭제하면 되돌릴 수 없어요. 옷장의 옷은 그대로 남아요.</p>
+    <form class="clothes-form__actions" method="dialog">
+      <button class="button button--secondary" value="cancel">취소</button>
+      <button class="button button--danger" value="confirm">삭제</button>
+    </form>
+  </dialog>
+
+  <script src="js/db.js"></script>
+  <script src="js/history.js"></script>
 </body>
 </html>

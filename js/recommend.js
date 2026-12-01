@@ -7,23 +7,27 @@ window.AiRecommend = (function () {
   const OUTFIT_CATEGORIES = ['top', 'bottom', 'outer', 'dress', 'shoes'];
   const AI_ITEM_REASON = 'AI가 오늘 날씨와 색 조합을 보고 고른 옷이에요.';
 
-  /** The request body: the weather, and each item without its photo. */
-  function toRequestBody(weather, clothes) {
+  /**
+   * The request body: the weather, each item without its photo, and the ids
+   * worn in the last 3 days (only those still in the closet).
+   */
+  function toRequestBody(weather, clothes, recentIds) {
     const items = clothes
       .filter((item) => OUTFIT_CATEGORIES.includes(item.category))
       .map(({ id, name, category, color, thickness, tags }) => ({ id, name, category, color, thickness, tags }));
-    return JSON.stringify({ weather, items });
+    const recentlyWornIds = items.filter((item) => recentIds.has(item.id)).map((item) => item.id);
+    return JSON.stringify({ weather, items, recentlyWornIds });
   }
 
   /**
    * Resolves with the server's answer { top, bottom, outer, shoes, reason, invalid },
    * or rejects on an error, a bad answer, or after TIMEOUT_MS.
    */
-  async function request(weather, clothes) {
+  async function request(weather, clothes, recentIds = new Set()) {
     const response = await fetch(window.AppConfig.apiUrl('/api/recommend'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: toRequestBody(weather, clothes),
+      body: toRequestBody(weather, clothes, recentIds),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     const answer = await response.json().catch(() => ({}));
