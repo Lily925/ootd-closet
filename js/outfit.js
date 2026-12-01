@@ -157,11 +157,13 @@
     setLoading(true);
 
     let aiOutfit = null;
+    let failNotice = 'AI 추천을 불러오지 못해서 기본 추천을 보여 드려요.';
     try {
       const answer = await window.AiRecommend.request(weather, clothes);
       aiOutfit = { answer, ...window.AiRecommend.buildCards(answer, clothes, planned) };
     } catch (error) {
       console.warn('AI recommendation failed, using the rules instead:', error.message);
+      if (error.userMessage) failNotice = `${error.userMessage} 지금은 기본 추천을 보여 드려요.`;
     }
     if (thisRequest !== requestNumber) return; // A newer render has taken over.
 
@@ -171,7 +173,7 @@
       showAiOutfit(aiOutfit);
     } else {
       showCombination(pickNewIndex());
-      setNotice('AI 추천을 불러오지 못해서 기본 추천을 보여 드려요.');
+      setNotice(failNotice);
     }
   }
 

@@ -25,6 +25,15 @@ const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 const app = express();
 app.disable('x-powered-by');
 
+// On Render, every request arrives through Render's proxy, so without this
+// req.ip would be the proxy's address and all visitors would share one rate
+// limit. 'trust proxy' makes Express read the visitor's address from the
+// X-Forwarded-For header instead, trusting that many proxy hops (only the
+// hops we trust, so a visitor can't fake their IP by sending the header).
+if (process.env.RENDER || process.env.TRUST_PROXY_HOPS) {
+  app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS) || 1);
+}
+
 // CORS: the browser only lets another site read our responses if we name that
 // site in Access-Control-Allow-Origin. Other origins get no header, so the
 // browser blocks them.
@@ -314,7 +323,45 @@ function checkAnswer(answer, items) {
   return { ...result, reason, invalid };
 }
 
-app.post('/api/recommend', express.json({ limit: '200kb' }), async (req, res) => {
+// Rate limit: each IP may ask the AI RATE_LIMIT_MAX times per 10 minutes.
+// CORS only stops other websites; anyone could still call the API directly
+// (e.g. with curl) and use up the Gemini quota, so this protects the key.
+// Counts live in memory, so they reset when the server restarts. That's fine
+// for one small server.
+const RATE_LIMIT_MAX = 20;
+const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
+const requestCounts = new Map(); // ip -> { count, resetAt }
+
+function recommendRateLimit(req, res, next) {
+  const now = Date.now();
+  let entry = requestCounts.get(req.ip);
+  if (!entry || now >= entry.resetAt) {
+    entry = { count: 0, resetAt: now + RATE_LIMIT_WINDOW_MS }; // Start a new 10-minute window.
+    requestCounts.set(req.ip, entry);
+  }
+  entry.count++;
+
+  if (entry.count > RATE_LIMIT_MAX) {
+    const waitSeconds = Math.ceil((entry.resetAt - now) / 1000);
+    res.set('Retry-After', String(waitSeconds));
+    res.status(429).json({
+      error: `AI 추천 요청이 너무 많아요. ${Math.ceil(waitSeconds / 60)}분 후에 다시 시도해 주세요.`,
+    });
+    return;
+  }
+  next();
+}
+
+// Forget windows that have ended, so the map doesn't keep growing.
+// unref() lets the process exit normally even though this timer exists.
+setInterval(() => {
+  const now = Date.now();
+  for (const [ip, entry] of requestCounts) {
+    if (now >= entry.resetAt) requestCounts.delete(ip);
+  }
+}, RATE_LIMIT_WINDOW_MS).unref();
+
+app.post('/api/recommend', recommendRateLimit, express.json({ limit: '200kb' }), async (req, res) => {
   try {
     if (!process.env.GEMINI_API_KEY) {
       throw new HttpError(500, 'GEMINI_API_KEY가 설정되지 않았어요. server/.env에 키를 넣고 서버를 다시 시작해 주세요.');

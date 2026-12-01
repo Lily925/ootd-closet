@@ -27,7 +27,12 @@ window.AiRecommend = (function () {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     const answer = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(answer.error || `HTTP ${response.status}`);
+    if (!response.ok) {
+      const error = new Error(answer.error || `HTTP ${response.status}`);
+      // Too many requests: the server's Korean message tells the user how long to wait.
+      if (response.status === 429 && answer.error) error.userMessage = answer.error;
+      throw error;
+    }
     return answer;
   }
 
