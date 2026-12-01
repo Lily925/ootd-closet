@@ -242,19 +242,25 @@ window.OutfitRules = (function () {
     }
 
     const shown = 'dress' in chosen ? ['dress', 'outer', 'shoes'] : ['top', 'bottom', 'outer', 'shoes'];
-    return shown.map((slot) => {
-      const item = chosen[slot] ?? null;
-      const slotPlan = slots[slot];
-      let state = slotPlan.status; // 'ok' or 'fallback' when there's an item
-      if (!item) state = planned.missing.includes(slot) ? 'missing' : 'not-needed';
-      return {
-        slot,
-        label: slotLabel(slot),
-        item,
-        state,
-        reason: item ? itemReason(slot, item, slotPlan, rule, feelsLike) : emptyReason(slot, slotPlan, rule),
-      };
-    });
+    return shown.map((slot) => slotCard(planned, slot, chosen[slot] ?? null));
+  }
+
+  /**
+   * One card: the item for `slot` (or null) with the rule-based reason.
+   * The AI recommender (recommend.js) also uses this for the slots it fills in.
+   */
+  function slotCard(planned, slot, item) {
+    const { slots, rule, feelsLike } = planned;
+    const slotPlan = slots[slot];
+    let state = slotPlan.status; // 'ok' or 'fallback' when there's an item
+    if (!item) state = planned.missing.includes(slot) ? 'missing' : 'not-needed';
+    return {
+      slot,
+      label: slotLabel(slot),
+      item,
+      state,
+      reason: item ? itemReason(slot, item, slotPlan, rule, feelsLike) : emptyReason(slot, slotPlan, rule),
+    };
   }
 
   /** General advice for the categories the closet is missing. */
@@ -274,5 +280,5 @@ window.OutfitRules = (function () {
     };
   }
 
-  return { RULES, ruleFor, plan, combination, missingAdvice };
+  return { RULES, ruleFor, plan, combination, slotCard, missingAdvice };
 })();

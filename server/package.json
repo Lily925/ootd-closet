@@ -2,7 +2,7 @@
   "name": "clothes-project-server",
   "version": "1.0.0",
   "private": true,
-  "description": "Serves the site and proxies OpenWeatherMap so the API key stays on the server.",
+  "description": "Serves the site and proxies OpenWeatherMap and Gemini so the API keys stay on the server.",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

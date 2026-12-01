@@ -1,12 +1,16 @@
 // main.html: recommends an outfit from the closet for the weather that
-// weather.js reports. User-entered text only ever goes in via textContent.
+// weather.js reports. The AI (recommend.js) picks the first outfit; if it
+// fails or is too slow, the rules (rules.js) pick it instead.
+// User-entered text only ever goes in via textContent.
 (function () {
   const { COLORS, THICKNESSES, labelOf } = window.ClothesOptions;
   const { plan, combination, missingAdvice } = window.OutfitRules;
 
   const section = document.getElementById('outfit');
   const statusText = document.getElementById('outfit-status');
+  const noticeText = document.getElementById('outfit-notice');
   const summary = document.getElementById('outfit-summary');
+  const modeBadge = document.getElementById('outfit-mode');
   const reasonText = document.getElementById('outfit-reason');
   const notesList = document.getElementById('outfit-notes');
   const grid = document.getElementById('outfit-grid');
@@ -21,6 +25,7 @@
   const cardTemplate = document.getElementById('outfit-card-template');
 
   const PLACEHOLDER = { missing: '+', 'not-needed': '–' };
+  const MODE_LABEL = { ai: 'AI 추천', basic: '기본 추천' };
 
   let weather = null;
   let weatherError = null;
@@ -32,6 +37,9 @@
   // Combinations already shown, so "다른 코디 보기" doesn't repeat one until
   // every combination has had a turn.
   let seen = new Set();
+  // Every render starts a new AI request. An answer to an older one (say the
+  // weather changed while the AI was still thinking) is ignored.
+  let requestNumber = 0;
 
   function showOnly(...visible) {
     for (const element of [summary, grid, actions, missingBox, emptyBox]) {
@@ -41,6 +49,29 @@
 
   function setStatus(message) {
     statusText.textContent = message;
+  }
+
+  /** Shows or hides the "AI is choosing" line with its spinner. */
+  function setLoading(isLoading) {
+    statusText.classList.toggle('outfit__status--loading', isLoading);
+    if (isLoading) {
+      section.setAttribute('aria-busy', 'true');
+      setStatus('AI가 오늘의 코디를 고르는 중이에요…');
+    } else {
+      section.removeAttribute('aria-busy');
+      setStatus('');
+    }
+  }
+
+  /** A small note under the title, e.g. when the AI failed. '' hides it. */
+  function setNotice(message) {
+    noticeText.textContent = message;
+    noticeText.hidden = message === '';
+  }
+
+  function setMode(mode) {
+    modeBadge.textContent = MODE_LABEL[mode];
+    modeBadge.className = `outfit__mode outfit__mode--${mode}`;
   }
 
   function createCard(card) {
@@ -89,9 +120,12 @@
     return currentIndex;
   }
 
+  /** Shows rule-based combination number `index` (기본 추천). */
   function showCombination(index) {
     currentIndex = index;
     seen.add(index);
+    setMode('basic');
+    reasonText.textContent = planned.summary;
     grid.replaceChildren(...combination(planned, index).map(createCard));
 
     const canChange = planned.total > 1;
@@ -101,8 +135,51 @@
       : '지금 옷장으로는 이 조합 하나만 가능해요. 옷을 더 추가해 보세요.';
   }
 
+  /** Shows the AI's outfit (AI 추천) with the AI's own reason. */
+  function showAiOutfit({ answer, cards, replaced }) {
+    currentIndex = -1; // No rule combination is on screen yet.
+    setMode('ai');
+    reasonText.textContent = answer.reason;
+    grid.replaceChildren(...cards.map(createCard));
+    nextButton.disabled = false;
+    countText.textContent = '다른 코디 보기를 누르면 규칙에 따라 고른 기본 추천을 보여 드려요.';
+    if (replaced) setNotice('AI가 고른 옷 중 일부가 옷장과 맞지 않아서 기본 규칙으로 골랐어요.');
+  }
+
+  /**
+   * Asks the AI first. On an error or after 8s (recommend.js), shows a
+   * rule-based combination instead with a small notice.
+   */
+  async function recommend(visibleParts) {
+    const thisRequest = ++requestNumber;
+    showOnly();
+    setNotice('');
+    setLoading(true);
+
+    let aiOutfit = null;
+    try {
+      const answer = await window.AiRecommend.request(weather, clothes);
+      aiOutfit = { answer, ...window.AiRecommend.buildCards(answer, clothes, planned) };
+    } catch (error) {
+      console.warn('AI recommendation failed, using the rules instead:', error.message);
+    }
+    if (thisRequest !== requestNumber) return; // A newer render has taken over.
+
+    setLoading(false);
+    showOnly(...visibleParts);
+    if (aiOutfit) {
+      showAiOutfit(aiOutfit);
+    } else {
+      showCombination(pickNewIndex());
+      setNotice('AI 추천을 불러오지 못해서 기본 추천을 보여 드려요.');
+    }
+  }
+
   function render() {
+    requestNumber++; // Any AI answer still on its way is now out of date.
     section.removeAttribute('aria-busy');
+    statusText.classList.remove('outfit__status--loading');
+    setNotice('');
 
     if (weatherError) {
       setStatus('날씨를 불러오지 못해서 코디를 추천할 수 없어요. 위에서 다시 시도해 주세요.');
@@ -127,7 +204,6 @@
       return;
     }
 
-    reasonText.textContent = planned.summary;
     notesList.replaceChildren(...planned.notes.map((note) => {
       const li = document.createElement('li');
       li.textContent = note;
@@ -142,8 +218,7 @@
       missingAdviceText.textContent = advice;
       visible.push(missingBox);
     }
-    showOnly(...visible);
-    showCombination(pickNewIndex());
+    recommend(visible);
   }
 
   async function loadCloset() {
@@ -156,7 +231,10 @@
     render();
   }
 
-  nextButton.addEventListener('click', () => showCombination(pickNewIndex()));
+  nextButton.addEventListener('click', () => {
+    setNotice('');
+    showCombination(pickNewIndex());
+  });
 
   document.addEventListener('weather:loading', () => {
     section.setAttribute('aria-busy', 'true');

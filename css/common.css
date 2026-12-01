@@ -576,6 +576,64 @@ img {
   gap: var(--space-2);
 }
 
+/* "AI is choosing…": a small spinning ring before the text. */
+.outfit__status--loading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.outfit__status--loading::before {
+  content: '';
+  width: 1rem;
+  height: 1rem;
+  flex-shrink: 0;
+  border: 2px solid var(--color-border);
+  border-top-color: var(--color-primary);
+  border-radius: 50%;
+  animation: outfit-spin 0.8s linear infinite;
+}
+
+@keyframes outfit-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .outfit__status--loading::before {
+    animation-duration: 2.4s;
+  }
+}
+
+/* Which recommender made the outfit: AI 추천 or 기본 추천. */
+.outfit__mode {
+  justify-self: start;
+  margin: 0;
+  padding: 0.125rem var(--space-2);
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.outfit__mode--ai {
+  background: var(--color-primary);
+  color: #ffffff;
+}
+
+.outfit__mode--basic {
+  background: var(--color-primary-soft);
+  color: var(--color-primary-dark);
+}
+
+/* Small note, e.g. "AI 추천을 불러오지 못해서…". */
+.outfit__notice {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border-radius: 8px;
+  background: var(--color-error-soft);
+  color: var(--color-ink);
+  font-size: 0.875rem;
+}
+
 .outfit__reason {
   font-weight: 600;
 }
