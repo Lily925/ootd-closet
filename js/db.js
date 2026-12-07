@@ -80,11 +80,6 @@
     return withStore('readwrite', (store) => store.add(item));
   }
 
-  /** Resolves with the item, or undefined if there is no such id. */
-  function get(id) {
-    return withStore('readonly', (store) => store.get(id));
-  }
-
   /** Resolves with every item, oldest first. */
   function getAll() {
     return withStore('readonly', (store) => store.getAll());
@@ -207,7 +202,7 @@
     return new Set(entries.flatMap((entry) => entry.itemIds));
   }
 
-  window.ClothesDB = { add, get, getAll, update, delete: remove, importBackup };
+  window.ClothesDB = { add, getAll, update, delete: remove, importBackup };
   window.HistoryDB = {
     localDateKey,
     save: saveHistory,

@@ -196,10 +196,7 @@ function cleanWeather(weather) {
   };
 }
 
-/**
- * Keeps only the text attributes of clothes that can be part of an outfit.
- * Photos are never sent: they're large and the AI doesn't need them.
- */
+/** An item id: a whole number, or a short non-empty string. */
 const validId = (id) => (Number.isInteger(id) || (typeof id === 'string' && id.length <= 40 && id !== ''));
 
 /** The ids worn in the last 3 days, as strings so 7 and "7" match. Bad values are ignored. */
@@ -208,6 +205,10 @@ function cleanRecentIds(ids) {
   return new Set(ids.slice(0, MAX_ITEMS).filter(validId).map(String));
 }
 
+/**
+ * Keeps only the text attributes of clothes that can be part of an outfit.
+ * Photos are never sent: they're large and the AI doesn't need them.
+ */
 function cleanItems(items) {
   if (!Array.isArray(items) || items.length > MAX_ITEMS) {
     throw new HttpError(400, `옷 목록은 ${MAX_ITEMS}개 이하의 배열이어야 해요.`);
@@ -236,7 +237,8 @@ function buildPrompt(weather, items, recentIds) {
     '너는 사용자의 옷장에 있는 옷만으로 오늘의 코디를 골라 주는 스타일리스트야.',
     '',
     '[오늘 날씨]',
-    `- 기온 ${weather.temp}°C, 체감 온도 ${weather.feelsLike}°C`,
+    // Whole numbers, so the AI's reason says "2도" like the page does, not "2.48도".
+    `- 기온 ${Math.round(weather.temp)}°C, 체감 온도 ${Math.round(weather.feelsLike)}°C`,
     `- 하늘: ${weather.description || '정보 없음'}`,
     `- 비/눈: ${rain.length > 0 ? rain.join(', ') : '정보 없음'}`,
     `- 풍속: ${weather.windSpeed ?? '정보 없음'} m/s`,

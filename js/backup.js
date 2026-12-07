@@ -29,7 +29,6 @@
     importButton.disabled = busy;
   }
 
-
   /** Makes the browser download `text` as a file called `filename`. */
   function downloadFile(text, filename) {
     const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));

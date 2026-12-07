@@ -298,5 +298,5 @@ window.OutfitRules = (function () {
     };
   }
 
-  return { RULES, ruleFor, plan, combination, slotCard, missingAdvice };
+  return { plan, combination, slotCard, missingAdvice };
 })();
